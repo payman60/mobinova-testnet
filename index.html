@@ -1,0 +1,59 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#51249b">
+<title>MobiNova | فروشگاه موبایل</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f5fa;color:#242039;font-family:Tahoma,Arial,sans-serif;line-height:1.8}
+header{background:linear-gradient(135deg,#30145e,#7545c7);color:white;padding:25px;border-radius:0 0 25px 25px}
+.logo{font-size:32px;font-weight:bold}
+.logo span{color:#f4c65b}
+main{max-width:1000px;margin:auto;padding:20px}
+.notice{background:#fff4d8;padding:12px;border-radius:12px;color:#795800}
+.search{width:100%;padding:14px;border:1px solid #ddd;border-radius:12px;margin:18px 0;font:inherit}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.card{background:white;border-radius:16px;padding:20px;text-align:center;box-shadow:0 4px 15px #0000000a}
+.symbol{font-size:45px}
+h3{margin:8px 0}
+footer{text-align:center;padding:25px;color:#777}
+</style>
+</head>
+<body>
+<header>
+<div class="logo">Mobi<span>Nova</span></div>
+<h2>فروشگاه تخصصی موبایل</h2>
+<p>دنیای موبایل و لوازم جانبی در شبکه Pi</p>
+</header>
+<main>
+<div class="notice">
+نسخه آزمایشی Testnet — فروش و پرداخت هنوز فعال نیست.
+</div>
+<input class="search" id="search" placeholder="جستجوی برند و محصولات...">
+<h2>دسته‌بندی محصولات</h2>
+<div class="grid" id="categories">
+<div class="card"><div class="symbol">📱</div><h3>Apple</h3></div>
+<div class="card"><div class="symbol">📱</div><h3>Samsung</h3></div>
+<div class="card"><div class="symbol">📱</div><h3>Xiaomi</h3></div>
+<div class="card"><div class="symbol">📱</div><h3>Huawei</h3></div>
+<div class="card"><div class="symbol">🎧</div><h3>لوازم جانبی</h3></div>
+<div class="card"><div class="symbol">⌚</div><h3>ساعت هوشمند</h3></div>
+</div>
+</main>
+<footer>
+MobiNova © 2026<br>
+Pi Network Testnet
+</footer>
+<script>
+document.getElementById('search').addEventListener('input',function(){
+const q=this.value.trim().toLowerCase();
+document.querySelectorAll('.card').forEach(function(card){
+card.hidden=!card.textContent.toLowerCase().includes(q);
+});
+});
+</script>
+</body>
+</html>
