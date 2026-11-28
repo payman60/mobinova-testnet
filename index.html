@@ -20,13 +20,18 @@ main{max-width:1000px;margin:auto;padding:20px}
 .symbol{font-size:45px}
 h3{margin:8px 0}
 footer{text-align:center;padding:25px;color:#777}
+.account{margin-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.account button{font:inherit;border:0;border-radius:12px;padding:10px 18px;background:#f4c65b;color:#30145e;font-weight:bold;cursor:pointer}
+.account button:disabled{opacity:.6;cursor:wait}
 </style>
+<script src="https://sdk.minepi.com/pi-sdk.js"></script>
 </head>
 <body>
 <header>
 <div class="logo">Mobi<span>Nova</span></div>
 <h2>فروشگاه تخصصی موبایل</h2>
 <p>دنیای موبایل و لوازم جانبی در شبکه Pi</p>
+<div class="account"><button id="piLogin" type="button">ورود با حساب Pi</button><span id="piStatus" role="status" aria-live="polite"></span></div>
 </header>
 <main>
 <div class="notice">
@@ -53,6 +58,31 @@ const q=this.value.trim().toLowerCase();
 document.querySelectorAll('.card').forEach(function(card){
 card.hidden=!card.textContent.toLowerCase().includes(q);
 });
+});
+const login = document.getElementById('piLogin');
+const status = document.getElementById('piStatus');
+let initialized = false;
+login.addEventListener('click', async function(){
+  login.disabled = true;
+  status.textContent = 'در حال اتصال...';
+  try {
+    if (!window.Pi) throw new Error('SDK unavailable');
+    if (!initialized) {
+      window.Pi.init({version: '2.0', sandbox: true});
+      initialized = true;
+    }
+    const result = await window.Pi.authenticate(['username'], function(){
+      status.textContent = 'پرداخت قبلی نیاز به بررسی دارد؛ پرداخت در این نسخه فعال نیست.';
+    });
+    if (!result || !result.user || !result.user.username) throw new Error('Missing username');
+    status.textContent = 'نام کاربری Pi: ' + result.user.username;
+    login.textContent = 'حساب Pi';
+  } catch (error) {
+    status.textContent = 'ورود انجام نشد. در Pi Browser آزمایشی دوباره تلاش کنید.';
+    login.textContent = 'تلاش مجدد برای ورود';
+  } finally {
+    login.disabled = false;
+  }
 });
 </script>
 </body>
