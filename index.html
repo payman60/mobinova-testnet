@@ -27,6 +27,7 @@ footer{text-align:center;padding:25px;color:#777}
 #accountPanel{background:white;border-radius:16px;padding:18px;margin:16px 0}
 #adminPanel{background:white;border:1px solid #ddd;border-radius:12px;padding:14px;margin-top:12px}
 #adminCheck{font:inherit;margin:10px;padding:8px 14px;cursor:pointer}
+#adminPanel form{display:grid;gap:8px;margin:12px 0;padding:12px;background:#f5f5fa;border-radius:12px}#adminPanel input,#adminPanel select,#adminPanel textarea,#adminPanel button{font:inherit;padding:9px;border:1px solid #ccc;border-radius:8px;min-width:0;max-width:100%}#adminPanel button{background:#51249b;color:white;cursor:pointer}#adminPanel button:disabled{opacity:.5}#adminPanel label{display:grid;gap:3px}#adminPanel article{border:1px solid #ddd;padding:12px;margin:10px 0;border-radius:10px;overflow-wrap:anywhere}#adminPanel .actions{display:flex;flex-wrap:wrap;gap:8px}
 </style>
 <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -39,7 +40,7 @@ footer{text-align:center;padding:25px;color:#777}
 <div class="account"><button id="piLogin" type="button">ورود با حساب Pi</button><span id="piStatus" role="status" aria-live="polite"></span></div>
 </header>
 <main>
-<section id="accountPanel" hidden><h2>حساب مشتری</h2><p id="accountName"></p><button id="logout" type="button">خروج از حساب فروشگاه</button><button id="adminCheck" type="button">بررسی دسترسی مدیریت</button><p id="adminStatus" role="status" aria-live="polite"></p><div id="adminPanel" hidden><h3>پنل آزمایشی مدیریت</h3><p id="adminIdentity"></p><p>تغییر محصولات و قیمت‌ها هنوز فعال نیست.</p></div></section>
+<section id="accountPanel" hidden><h2>حساب مشتری</h2><p id="accountName"></p><button id="logout" type="button">خروج از حساب فروشگاه</button><button id="adminCheck" type="button">بررسی دسترسی مدیریت</button><p id="adminStatus" role="status" aria-live="polite"></p><div id="adminPanel" hidden><h3>مدیریت فروشگاه</h3><p id="adminIdentity"></p><p id="catalogStatus" role="status" aria-live="polite"></p><div id="adminWork"><button id="reloadCatalog" type="button">بارگذاری اطلاعات</button><form id="productForm"><h3 id="formTitle">افزودن محصول</h3><label>نام محصول<input name="name" required maxlength="200"></label><label>شناسه انگلیسی (مانند galaxy-a56)<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="160" dir="ltr"></label><label>برند<select name="brand_id" required></select></label><label>دسته‌بندی<select name="category_id" required></select></label><label>مدل<input name="model" maxlength="5000"></label><label>توضیحات<textarea name="description" maxlength="5000"></textarea></label><label>گارانتی<input name="warranty" maxlength="5000"></label><button type="submit">ذخیره محصول</button><button type="button" id="resetProduct">محصول جدید / انصراف از ویرایش</button></form><h3>محصولات ثبت‌شده</h3><div id="productList"></div><div class="actions"><button id="prevPage">صفحه قبل</button><span id="pageLabel"></span><button id="nextPage">صفحه بعد</button></div></div></div></section>
 <div class="notice">
 نسخه آزمایشی Testnet — فروش و پرداخت هنوز فعال نیست.
 </div>
@@ -77,8 +78,8 @@ const adminCheck=document.getElementById('adminCheck');
 const adminPanel=document.getElementById('adminPanel');
 const adminStatus=document.getElementById('adminStatus');
 const adminIdentity=document.getElementById('adminIdentity');
-let adminEpoch=0;
-function clearAdmin(){adminEpoch++;adminPanel.hidden=true;adminIdentity.textContent='';adminStatus.textContent='';adminCheck.disabled=false;}
+let adminEpoch=0, adminPiToken=null;
+function clearAdmin(){adminEpoch++;adminPiToken=null;resetCatalog();adminPanel.hidden=true;adminIdentity.textContent='';adminStatus.textContent='';adminCheck.disabled=false;}
 
 let stage = 'INIT';
 function diagnostic(e){const code=String(e?.code||e?.status||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);return 'خطا در مرحله '+stage+(code?' ('+code+')':'')+'؛ دوباره تلاش کنید.';}
@@ -148,10 +149,40 @@ adminCheck.addEventListener('click',async()=>{
    adminStatus.textContent='دسترسی مدیریت تأیید نشد ('+response.status+').';return;
   }
   adminIdentity.textContent='مالک تأییدشده: '+String(verified.username||'');
-  adminPanel.hidden=false;adminStatus.textContent='دسترسی مدیریت توسط سرور تأیید شد.';
+  adminPiToken=result.accessToken;adminPanel.hidden=false;adminStatus.textContent='دسترسی مدیریت توسط سرور تأیید شد.';await loadCatalog();
  }catch{if(epoch===adminEpoch&&active)adminStatus.textContent='بررسی مدیریت انجام نشد؛ در Pi Browser دوباره تلاش کنید.';}
  finally{if(epoch===adminEpoch)adminCheck.disabled=false;}
 });
+
+const pf=document.getElementById('productForm'), list=document.getElementById('productList'), cs=document.getElementById('catalogStatus'), work=document.getElementById('adminWork');
+let editing=null,page=0,busy=false;
+const field=n=>pf.elements.namedItem(n);
+function resetProduct(){editing=null;pf.reset();document.getElementById('formTitle').textContent='افزودن محصول';}
+function resetCatalog(){busy=false;page=0;resetProduct();list.replaceChildren();field('brand_id').replaceChildren();field('category_id').replaceChildren();cs.textContent='';work.inert=false;}
+function validEpoch(e){return e===adminEpoch&&active&&!!adminPiToken&&!adminPanel.hidden;}
+async function api(action,values={},e=adminEpoch){
+ if(!validEpoch(e))throw new Error('نشست مدیریت پایان یافته است.');
+ const {data,error}=await db.auth.getSession();if(error||!data?.session?.access_token||!validEpoch(e))throw new Error('نشست نامعتبر است.');
+ const r=await fetch(url+'/functions/v1/mobinova-admin',{method:'POST',headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+data.session.access_token,'x-pi-token':adminPiToken},body:JSON.stringify({...values,action}),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});
+ if(!validEpoch(e))throw new Error('نشست پایان یافته است.');
+ if(r.status===401||r.status===403){clearAdmin();adminStatus.textContent='دسترسی مدیریت پایان یافت ('+r.status+'). دوباره بررسی کنید.';throw new Error('دسترسی رد شد.');}
+ const j=await r.json();if(!r.ok||j.success!==true)throw new Error('عملیات سرور ناموفق ('+r.status+').');return j;
+}
+async function run(fn){if(busy||!validEpoch(adminEpoch))return;const e=adminEpoch;busy=true;work.inert=true;cs.textContent='در حال انجام عملیات...';try{await fn(e);if(validEpoch(e))cs.textContent='عملیات موفق بود.';}catch(err){if(validEpoch(e))cs.textContent=err.message||'خطا؛ قبل از تکرار، فهرست را تازه کنید.';}finally{if(validEpoch(e)){busy=false;work.inert=false;}}}
+function options(el,rows){el.replaceChildren();for(const r of rows){const o=document.createElement('option');o.value=r.id;o.textContent=r.name+(r.is_active?'':' (غیرفعال)');el.append(o);}}
+function loadCatalog(){return run(async e=>{const j=await api('catalog',{},e);options(field('brand_id'),j.brands);options(field('category_id'),j.categories);await loadProducts(e);});}
+function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n;}
+function button(text,fn){const b=node('button',text);b.type='button';b.addEventListener('click',fn);return b;}
+function input(form,label,name,value,pattern){const l=node('label',label),i=document.createElement('input');i.name=name;i.value=value??'';i.required=true;if(pattern)i.pattern=pattern;l.append(i);form.append(l);return i;}
+const decimal='(0|[1-9][0-9]{0,12})(\\.[0-9]{1,7})?';
+async function loadProducts(e){const j=await api('list_products',{page},e);if(!validEpoch(e))return;list.replaceChildren();document.getElementById('pageLabel').textContent='صفحه '+(page+1);document.getElementById('prevPage').disabled=page===0;document.getElementById('nextPage').disabled=j.data.length<50;if(!j.data.length)list.append(node('p','محصولی در این صفحه نیست.'));
+ for(const p of j.data){const a=document.createElement('article');a.append(node('h3',p.name),node('p',p.is_active?'فعال':'غیرفعال / پیش‌نویس'));
+ a.append(button('ویرایش',()=>{editing=p.id;for(const k of ['name','slug','brand_id','category_id','model','description','warranty'])field(k).value=p[k]??'';document.getElementById('formTitle').textContent='ویرایش محصول';pf.scrollIntoView({block:'start'});}),button('غیرفعال کردن',()=>{if(confirm('محصول غیرفعال شود؟'))run(async e=>{await api('deactivate_product',{id:p.id},e);await loadProducts(e);});}));
+ const f=document.createElement('form');f.append(node('h4','افزودن تنوع (قیمت و موجودی اولیه صفر)'));input(f,'کد SKU','sku','');input(f,'رنگ','color','');input(f,'رم GB','ram_gb','','[0-9]+');input(f,'حافظه GB','storage_gb','','[0-9]+');const submit=node('button','ثبت تنوع');submit.type='submit';f.append(submit);f.addEventListener('submit',ev=>{ev.preventDefault();const d=Object.fromEntries(new FormData(f));run(async e=>{await api('create_variant',{...d,product_id:p.id,ram_gb:Number(d.ram_gb),storage_gb:Number(d.storage_gb)},e);await loadProducts(e);});});a.append(f);
+ for(const v of p.product_variants||[]){const g=document.createElement('form');g.append(node('h4',v.sku+' | '+v.color+' | '+v.ram_gb+'/'+v.storage_gb+' GB'));input(g,'قیمت Pi (تا ۷ اعشار)','price_pi',String(v.price_pi),decimal);const old=input(g,'قیمت قبلی Pi (اختیاری)','old_price_pi',v.old_price_pi==null?'':String(v.old_price_pi),decimal);old.required=false;input(g,'موجودی','stock',String(v.stock),'[0-9]+');const b=node('button','ذخیره قیمت و موجودی');b.type='submit';g.append(b);g.addEventListener('submit',ev=>{ev.preventDefault();const d=Object.fromEntries(new FormData(g));run(async e=>{await api('update_variant',{id:v.id,price_pi:d.price_pi,old_price_pi:d.old_price_pi||null,stock:Number(d.stock)},e);await loadProducts(e);});});a.append(g);}list.append(a);}}
+pf.addEventListener('submit',ev=>{ev.preventDefault();const d=Object.fromEntries(new FormData(pf));const id=editing;run(async e=>{await api(id?'update_product':'create_product',{...d,...(id?{id}:{})},e);resetProduct();page=0;await loadProducts(e);});});
+document.getElementById('resetProduct').onclick=resetProduct;document.getElementById('reloadCatalog').onclick=loadCatalog;document.getElementById('prevPage').onclick=()=>run(async e=>{page=Math.max(0,page-1);await loadProducts(e);});document.getElementById('nextPage').onclick=()=>run(async e=>{page++;await loadProducts(e);});
+
 restore();
 </script>
 </body>
