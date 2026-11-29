@@ -25,6 +25,8 @@ footer{text-align:center;padding:25px;color:#777}
 .account button:disabled{opacity:.6;cursor:wait}
 [hidden]{display:none!important}
 #accountPanel{background:white;border-radius:16px;padding:18px;margin:16px 0}
+#adminPanel{background:white;border:1px solid #ddd;border-radius:12px;padding:14px;margin-top:12px}
+#adminCheck{font:inherit;margin:10px;padding:8px 14px;cursor:pointer}
 </style>
 <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -37,7 +39,7 @@ footer{text-align:center;padding:25px;color:#777}
 <div class="account"><button id="piLogin" type="button">ورود با حساب Pi</button><span id="piStatus" role="status" aria-live="polite"></span></div>
 </header>
 <main>
-<section id="accountPanel" hidden><h2>حساب مشتری</h2><p id="accountName"></p><button id="logout" type="button">خروج از حساب فروشگاه</button></section>
+<section id="accountPanel" hidden><h2>حساب مشتری</h2><p id="accountName"></p><button id="logout" type="button">خروج از حساب فروشگاه</button><button id="adminCheck" type="button">بررسی دسترسی مدیریت</button><p id="adminStatus" role="status" aria-live="polite"></p><div id="adminPanel" hidden><h3>پنل آزمایشی مدیریت</h3><p id="adminIdentity"></p><p>تغییر محصولات و قیمت‌ها هنوز فعال نیست.</p></div></section>
 <div class="notice">
 نسخه آزمایشی Testnet — فروش و پرداخت هنوز فعال نیست.
 </div>
@@ -71,10 +73,17 @@ const logout = document.getElementById('logout');
 const url = 'https://blewllaxikrevwbysldx.supabase.co';
 const key = 'sb_publishable_Vlye3zetcAok2ViPsdlW3A_MVLfFF8z';
 let initialized = false, active = false;
+const adminCheck=document.getElementById('adminCheck');
+const adminPanel=document.getElementById('adminPanel');
+const adminStatus=document.getElementById('adminStatus');
+const adminIdentity=document.getElementById('adminIdentity');
+let adminEpoch=0;
+function clearAdmin(){adminEpoch++;adminPanel.hidden=true;adminIdentity.textContent='';adminStatus.textContent='';adminCheck.disabled=false;}
+
 let stage = 'INIT';
 function diagnostic(e){const code=String(e?.code||e?.status||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);return 'خطا در مرحله '+stage+(code?' ('+code+')':'')+'؛ دوباره تلاش کنید.';}
 const db = window.supabase?.createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'mobinova-testnet-auth'}});
-function clearAccount(message='') {active=false;panel.hidden=true;name.textContent='';login.textContent='ورود با حساب Pi';piStatus.textContent=message;}
+function clearAccount(message='') {clearAdmin();active=false;panel.hidden=true;name.textContent='';login.textContent='ورود با حساب Pi';piStatus.textContent=message;}
 async function showAccount(){
  stage='GET_USER';
  const {data,error}=await db.auth.getUser();
@@ -96,7 +105,7 @@ async function restore(){
 }
 if(db) db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT') clearAccount('از حساب فروشگاه خارج شدید.');});
 login.addEventListener('click',async()=>{
- if(active){panel.hidden=!panel.hidden;return;}
+ if(active){panel.hidden=!panel.hidden;if(panel.hidden)clearAdmin();return;}
  login.disabled=true;piStatus.textContent='در حال اتصال...';
  try {
  stage='SDK';
@@ -115,7 +124,34 @@ login.addEventListener('click',async()=>{
  }catch(e){clearAccount(diagnostic(e));}
  finally{login.disabled=false;}
 });
-logout.addEventListener('click',async()=>{logout.disabled=true;login.disabled=true;try{const {error}=await db.auth.signOut({scope:'local'});if(error)throw error;clearAccount('از حساب فروشگاه خارج شدید.');}catch{piStatus.textContent='خروج انجام نشد؛ دوباره تلاش کنید.';}finally{logout.disabled=false;login.disabled=false;}});
+logout.addEventListener('click',async()=>{clearAdmin();logout.disabled=true;login.disabled=true;try{const {error}=await db.auth.signOut({scope:'local'});if(error)throw error;clearAccount('از حساب فروشگاه خارج شدید.');}catch{piStatus.textContent='خروج انجام نشد؛ دوباره تلاش کنید.';}finally{logout.disabled=false;login.disabled=false;}});
+adminCheck.addEventListener('click',async()=>{
+ if(!active || adminCheck.disabled)return;
+ clearAdmin();const epoch=adminEpoch;adminCheck.disabled=true;
+ adminStatus.textContent='در حال بررسی هویت مدیر...';
+ try{
+  if(!db || !window.Pi)throw new Error('SDK unavailable');
+  if(!initialized){window.Pi.init({version:'2.0',sandbox:true});initialized=true;}
+  const result=await window.Pi.authenticate(['username'],()=>{piStatus.textContent='پرداخت قبلی نیاز به بررسی دارد؛ پرداخت فعال نیست.';});
+  if(typeof result?.accessToken!=='string'||!result.accessToken)throw new Error('Missing Pi token');
+  if(epoch!==adminEpoch||!active)return;
+  const {data,error}=await db.auth.getSession();
+  if(error||!data?.session?.access_token)throw new Error('Missing session');
+  const response=await fetch(url+'/functions/v1/mobinova-admin',{
+   method:'POST',headers:{'Content-Type':'application/json','apikey':key,'Authorization':'Bearer '+data.session.access_token,'x-pi-token':result.accessToken},
+   body:JSON.stringify({action:'check'}),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)
+  });
+  if(epoch!==adminEpoch||!active)return;
+  const verified=await response.json();
+  if(epoch!==adminEpoch||!active)return;
+  if(!response.ok||verified?.success!==true||verified?.authorized!==true||verified?.role!=='owner'){
+   adminStatus.textContent='دسترسی مدیریت تأیید نشد ('+response.status+').';return;
+  }
+  adminIdentity.textContent='مالک تأییدشده: '+String(verified.username||'');
+  adminPanel.hidden=false;adminStatus.textContent='دسترسی مدیریت توسط سرور تأیید شد.';
+ }catch{if(epoch===adminEpoch&&active)adminStatus.textContent='بررسی مدیریت انجام نشد؛ در Pi Browser دوباره تلاش کنید.';}
+ finally{if(epoch===adminEpoch)adminCheck.disabled=false;}
+});
 restore();
 </script>
 </body>
