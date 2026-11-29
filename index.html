@@ -29,6 +29,7 @@ footer{text-align:center;padding:25px;color:#777}
 #adminCheck{font:inherit;margin:10px;padding:8px 14px;cursor:pointer}
 #adminPanel form{display:grid;gap:8px;margin:12px 0;padding:12px;background:#f5f5fa;border-radius:12px}#adminPanel input,#adminPanel select,#adminPanel textarea,#adminPanel button{font:inherit;padding:9px;border:1px solid #ccc;border-radius:8px;min-width:0;max-width:100%}#adminPanel button{background:#51249b;color:white;cursor:pointer}#adminPanel button:disabled{opacity:.5}#adminPanel label{display:grid;gap:3px}#adminPanel article{border:1px solid #ddd;padding:12px;margin:10px 0;border-radius:10px;overflow-wrap:anywhere}#adminPanel .actions{display:flex;flex-wrap:wrap;gap:8px}
 #adminPanel{overflow-anchor:none}
+.image-manager{margin:12px 0;padding:10px;background:#f5f5fa;border-radius:12px}.image-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}.image-slot{display:grid;gap:7px;min-width:0;background:white;padding:8px;border:1px solid #ddd;border-radius:8px}.image-slot img{width:100%;height:130px;object-fit:contain}.image-slot input{width:100%}
 </style>
 <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -167,13 +168,41 @@ function validEpoch(e){return e===adminEpoch&&active&&!!adminPiToken&&!adminPane
 async function api(action,values={},e=adminEpoch){
  if(!validEpoch(e))throw new Error('نشست مدیریت پایان یافته است.');
  const {data,error}=await db.auth.getSession();if(error||!data?.session?.access_token||!validEpoch(e))throw new Error('نشست نامعتبر است.');
- const r=await fetch(url+'/functions/v1/mobinova-admin',{method:'POST',headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+data.session.access_token,'x-pi-token':adminPiToken},body:JSON.stringify({...values,action}),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});
+ const r=await fetch(url+'/functions/v1/mobinova-admin',{method:'POST',headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+data.session.access_token,'x-pi-token':adminPiToken},body:JSON.stringify({...values,action}),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(['upload_image','replace_image'].includes(action)?60000:20000)});
  if(!validEpoch(e))throw new Error('نشست پایان یافته است.');
  if(r.status===401||r.status===403){clearAdmin();adminStatus.textContent='دسترسی مدیریت پایان یافت ('+r.status+'). دوباره بررسی کنید.';throw new Error('دسترسی رد شد.');}
  const j=await r.json();if(!validEpoch(e))throw new Error('نشست پایان یافته است.');if(!r.ok||j.success!==true)throw new Error('عملیات سرور ناموفق ('+r.status+').');return j;
 }
 async function run(fn, localMessage=null){if(busy||!validEpoch(adminEpoch))return;const e=adminEpoch;busy=true;work.inert=true;work.setAttribute('aria-busy','true');work.querySelectorAll('button').forEach(b=>{b.dataset.wasDisabled=String(b.disabled);b.disabled=true;});cs.textContent='در حال انجام عملیات...';try{await fn(e);if(validEpoch(e))cs.textContent='عملیات موفق بود.';}catch(err){if(validEpoch(e)){const message=err.message||'خطا؛ قبل از تکرار، فهرست را تازه کنید.';cs.textContent=message;if(localMessage){localMessage.style.color='#b42318';localMessage.textContent=message;}}}finally{if(validEpoch(e)){busy=false;work.inert=false;work.removeAttribute('aria-busy');work.querySelectorAll('button[data-was-disabled]').forEach(b=>{b.disabled=b.dataset.wasDisabled==='true';delete b.dataset.wasDisabled;});}}}
 function options(el,rows){const previous=el.value;el.replaceChildren();for(const r of rows){const o=document.createElement('option');o.value=r.id;o.textContent=r.name+(r.is_active?'':' (غیرفعال)');el.append(o);}if(rows.some(r=>r.id===previous))el.value=previous;}
+
+function imagePanel(p){
+ const box=document.createElement('section');box.className='image-manager';
+ const title=node('h4','تصاویر محصول (حداکثر ۶ عکس)');
+ const msg=node('p','برای مدیریت عکس‌ها، فهرست را باز کنید.');msg.setAttribute('role','status');
+ const grid=document.createElement('div');grid.className='image-grid';
+ const say=(t,err=false)=>{msg.textContent=t;msg.style.color=err?'#b42318':'#17633b';};
+ async function refresh(e){
+  const j=await api('list_images',{product_id:p.id},e);if(!validEpoch(e))return;
+  grid.replaceChildren();say(j.data.length+' از ۶ عکس ثبت شده است.');
+  for(let slot=1;slot<=6;slot++){
+   const r=j.data.find(x=>x.sort_order===slot), cell=document.createElement('div');cell.className='image-slot';
+   cell.append(node('strong','عکس '+slot+(r?.is_primary?' — اصلی':'')));
+   if(r){const im=document.createElement('img');im.alt=r.alt_text||p.name;im.referrerPolicy='no-referrer';im.src=r.signed_url;im.onerror=()=>{im.alt='تصویر در دسترس نیست؛ فهرست را تازه کنید.';};cell.append(im);}
+   const pick=document.createElement('input');pick.type='file';pick.accept='image/jpeg,image/png,image/webp';
+   const preview=document.createElement('img');preview.hidden=true;preview.alt='پیش‌نمایش عکس جدید';
+   let file=null;pick.addEventListener('change',()=>{file=pick.files[0]||null;preview.hidden=true;preview.removeAttribute('src');if(!file)return;if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>25*1024*1024){file=null;pick.value='';say('فرمت نامعتبر یا حجم بیش از ۲۵ مگابایت.',true);return;}const reader=new FileReader();const chosen=file;reader.onload=()=>{if(file===chosen){preview.src=reader.result;preview.hidden=false;}};reader.readAsDataURL(file);});
+   cell.append(pick,preview,button(r?'ذخیره عکس جایگزین':'افزودن عکس',()=>{if(!file){say('ابتدا عکس را انتخاب کنید.',true);return;}run(async e=>{const data=await compressImage(file);if(!validEpoch(e))return;const out=await api(r?'replace_image':'upload_image',{product_id:p.id,...(r?{image_id:r.id}:{sort_order:slot}),...data,alt_text:p.name.slice(0,300)},e);await refresh(e);if(validEpoch(e))say(out.cleanup_pending?'ذخیره شد؛ پاکسازی فایل قبلی نیاز به بررسی دارد.':'عکس ذخیره شد.');},msg);}));
+   if(r){if(!r.is_primary)cell.append(button('انتخاب به عنوان اصلی',()=>run(async e=>{await api('set_primary_image',{product_id:p.id,image_id:r.id},e);await refresh(e);},msg)));cell.append(button('حذف عکس',()=>{if(confirm('این عکس حذف شود؟'))run(async e=>{const out=await api('delete_image',{product_id:p.id,image_id:r.id},e);await refresh(e);if(validEpoch(e)&&out.cleanup_pending)say('عکس حذف شد؛ پاکسازی فایل نیاز به بررسی دارد.',true);},msg);}));}
+   grid.append(cell);
+  }
+ }
+ box.append(title,button('نمایش / تازه‌سازی عکس‌ها',()=>run(refresh,msg)),msg,grid);return box;
+}
+async function compressImage(file){
+ const obj=URL.createObjectURL(file);try{const im=new Image();im.src=obj;await im.decode();const scale=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*scale));c.height=Math.max(1,Math.round(im.naturalHeight*scale));const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);let data=c.toDataURL('image/jpeg',0.82);if(data.length>6990508)data=c.toDataURL('image/jpeg',0.55);if(!data.startsWith('data:image/jpeg;base64,')||data.length>6990508)throw new Error('فشرده‌سازی عکس ناموفق بود.');return {mime_type:'image/jpeg',base64:data.split(',')[1]};}finally{URL.revokeObjectURL(obj);}
+}
+
 function loadCatalog(){return run(async e=>{const j=await api('catalog',{},e);options(field('brand_id'),j.brands);options(field('category_id'),j.categories);await loadProducts(e);if(pendingSlug){const found=visibleProducts.find(p=>p.slug===pendingSlug);if(found){editing=found.id;pendingSlug=null;document.getElementById('formTitle').textContent='ویرایش محصول ثبت‌شده';}}});}
 function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n;}
 function button(text,fn){const b=node('button',text);b.type='button';b.addEventListener('click',fn);return b;}
@@ -184,6 +213,7 @@ function keepDraft(form,key){const d=drafts.get(key);if(d)for(const [k,v] of Obj
 async function loadProducts(e,anchor=null){const j=await api('list_products',{page},e);if(!validEpoch(e))return;const y=window.scrollY;const oldAnchor=anchor&&Array.from(list.querySelectorAll('form[data-form-key]')).find(f=>f.dataset.formKey===anchor);const top=oldAnchor?.getBoundingClientRect().top;visibleProducts=j.data;list.replaceChildren();document.getElementById('pageLabel').textContent='صفحه '+(page+1);for(const [id,disabled] of [['prevPage',page===0],['nextPage',j.data.length<50]]){const b=document.getElementById(id);b.disabled=disabled;if(b.dataset.wasDisabled!==undefined)b.dataset.wasDisabled=String(disabled);}if(!j.data.length)list.append(node('p','محصولی در این صفحه نیست.'));
  for(const p of j.data){const a=document.createElement('article');a.append(node('h3',p.name),node('p',p.is_active?'فعال':'غیرفعال / پیش‌نویس'));
  a.append(button('ویرایش',()=>{editing=p.id;pendingSlug=null;document.getElementById('productSaved').textContent='';for(const k of ['name','slug','brand_id','category_id','model','description','warranty'])field(k).value=p[k]??'';document.getElementById('formTitle').textContent='ویرایش محصول';pf.scrollIntoView({block:'start'});}),button('غیرفعال کردن',()=>{if(confirm('محصول غیرفعال شود؟'))run(async e=>{await api('deactivate_product',{id:p.id},e);await loadProducts(e);});}));
+ a.append(imagePanel(p));
  const f=document.createElement('form');const fk='new-'+p.id;f.dataset.formKey=fk;f.append(node('h4','افزودن تنوع (قیمت و موجودی اولیه صفر)'));input(f,'کد SKU','sku','');input(f,'رنگ','color','');input(f,'رم GB','ram_gb','','[0-9]+');input(f,'حافظه GB','storage_gb','','[0-9]+');const submit=node('button','ثبت تنوع');submit.type='submit';f.append(submit);formMessage(f,fk);keepDraft(f,fk);f.addEventListener('submit',ev=>{ev.preventDefault();const d=Object.fromEntries(new FormData(f));run(async e=>{if((p.product_variants||[]).some(v=>v.sku===d.sku.trim()))throw new Error('این کد SKU قبلاً ثبت شده است.');await api('create_variant',{...d,product_id:p.id,ram_gb:Number(d.ram_gb),storage_gb:Number(d.storage_gb)},e);if(!validEpoch(e))return;drafts.delete(fk);localStatus.set(fk,'تنوع ثبت شد؛ قیمت و موجودی اولیه صفر است.');await loadProducts(e,fk);});});a.append(f);
  for(const v of p.product_variants||[]){const g=document.createElement('form');const gk='variant-'+v.id;g.dataset.formKey=gk;g.append(node('h4',v.sku+' | '+v.color+' | '+v.ram_gb+'/'+v.storage_gb+' GB'));input(g,'قیمت Pi (تا ۷ اعشار)','price_pi',String(v.price_pi),decimal);const old=input(g,'قیمت قبلی Pi (اختیاری)','old_price_pi',v.old_price_pi==null?'':String(v.old_price_pi),decimal);old.required=false;input(g,'موجودی','stock',String(v.stock),'[0-9]+');const b=node('button','ذخیره قیمت و موجودی');b.type='submit';g.append(b);formMessage(g,gk);keepDraft(g,gk);g.addEventListener('submit',ev=>{ev.preventDefault();const d=Object.fromEntries(new FormData(g));run(async e=>{await api('update_variant',{id:v.id,price_pi:d.price_pi,old_price_pi:d.old_price_pi||null,stock:Number(d.stock)},e);if(!validEpoch(e))return;drafts.delete(gk);localStatus.set(gk,'قیمت و موجودی ذخیره شد.');await loadProducts(e,gk);});});a.append(g);}list.append(a);}if(anchor){const target=Array.from(list.querySelectorAll('form[data-form-key]')).find(f=>f.dataset.formKey===anchor);if(target&&top!=null)window.scrollBy(0,target.getBoundingClientRect().top-top);else window.scrollTo(0,y);}else window.scrollTo(0,y);}
 pf.addEventListener('input',()=>{document.getElementById('productSaved').textContent='';});
