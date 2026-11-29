@@ -60,11 +60,11 @@ card.hidden=!card.textContent.toLowerCase().includes(q);
 });
 });
 const login = document.getElementById('piLogin');
-const status = document.getElementById('piStatus');
+const piStatus = document.getElementById('piStatus');
 let initialized = false;
 login.addEventListener('click', async function(){
   login.disabled = true;
-  status.textContent = 'در حال اتصال...';
+  piStatus.textContent = 'در حال اتصال...';
   try {
     if (!window.Pi) throw new Error('SDK unavailable');
     if (!initialized) {
@@ -72,13 +72,28 @@ login.addEventListener('click', async function(){
       initialized = true;
     }
     const result = await window.Pi.authenticate(['username'], function(){
-      status.textContent = 'پرداخت قبلی نیاز به بررسی دارد؛ پرداخت در این نسخه فعال نیست.';
+      piStatus.textContent = 'پرداخت قبلی نیاز به بررسی دارد؛ پرداخت در این نسخه فعال نیست.';
     });
     if (!result || !result.user || !result.user.username) throw new Error('Missing username');
-    status.textContent = 'نام کاربری Pi: ' + result.user.username;
+    if (typeof result.accessToken !== 'string' || !result.accessToken) throw new Error('Missing token');
+    piStatus.textContent = 'در حال تأیید هویت در سرور...';
+    const response = await fetch('https://blewllaxikrevwbysldx.supabase.co/functions/v1/mobinova-auth-verify', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({accessToken: result.accessToken}),
+      cache: 'no-store',
+      credentials: 'omit'
+    });
+    const verified = await response.json();
+    if (!response.ok || !verified || verified.error || verified.success === false) {
+      piStatus.textContent = 'تأیید هویت سرور انجام نشد (HTTP ' + response.status + ').';
+      login.textContent = 'تلاش مجدد برای ورود';
+      return;
+    }
+    piStatus.textContent = 'نام کاربری Pi: ' + result.user.username + ' — پاسخ سرور موفق';
     login.textContent = 'حساب Pi';
   } catch (error) {
-    status.textContent = 'ورود انجام نشد. در Pi Browser آزمایشی دوباره تلاش کنید.';
+    piStatus.textContent = 'ورود انجام نشد. در Pi Browser آزمایشی دوباره تلاش کنید.';
     login.textContent = 'تلاش مجدد برای ورود';
   } finally {
     login.disabled = false;
