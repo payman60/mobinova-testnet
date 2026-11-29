@@ -71,19 +71,27 @@ const logout = document.getElementById('logout');
 const url = 'https://blewllaxikrevwbysldx.supabase.co';
 const key = 'sb_publishable_Vlye3zetcAok2ViPsdlW3A_MVLfFF8z';
 let initialized = false, active = false;
+let stage = 'INIT';
+function diagnostic(e){const code=String(e?.code||e?.status||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);return 'خطا در مرحله '+stage+(code?' ('+code+')':'')+'؛ دوباره تلاش کنید.';}
 const db = window.supabase?.createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'mobinova-testnet-auth'}});
 function clearAccount(message='') {active=false;panel.hidden=true;name.textContent='';login.textContent='ورود با حساب Pi';piStatus.textContent=message;}
 async function showAccount(){
+ stage='GET_USER';
  const {data,error}=await db.auth.getUser();
- if(error || !data.user || data.user.app_metadata?.provider!=='pi') throw new Error('Invalid session');
+ if(error) throw error;
+ if(!data?.user) throw new Error('Missing user');
+ stage='PI_METADATA';
+ if(data.user.app_metadata?.provider!=='pi'||typeof data.user.app_metadata?.pi_uid!=='string'||!data.user.app_metadata.pi_uid) throw new Error('Missing Pi identity');
+ stage='PROFILE';
  const {data:profile,error:profileError}=await db.from('profiles').select('pi_username').eq('id',data.user.id).single();
- if(profileError || !profile?.pi_username) throw new Error('Profile unavailable');
+ if(profileError) throw profileError;
+ if(!profile?.pi_username) throw new Error('Profile unavailable');
  active=true;name.textContent='نام کاربری Pi: '+profile.pi_username;piStatus.textContent=name.textContent+' — پاسخ سرور موفق';login.textContent='حساب Pi';
 }
 async function restore(){
  login.disabled=true;
- try {if(!db) throw new Error('SDK unavailable'); const {data,error}=await db.auth.getSession();if(error) throw error;if(data.session) await showAccount();else clearAccount();}
- catch {clearAccount('بازیابی حساب انجام نشد؛ دوباره وارد شوید.');}
+ try {stage='RESTORE';if(!db) throw new Error('SDK unavailable'); const {data,error}=await db.auth.getSession();if(error) throw error;if(data.session) await showAccount();else clearAccount();}
+ catch(e) {clearAccount(diagnostic(e));}
  finally {login.disabled=false;}
 }
 if(db) db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT') clearAccount('از حساب فروشگاه خارج شدید.');});
@@ -91,16 +99,20 @@ login.addEventListener('click',async()=>{
  if(active){panel.hidden=!panel.hidden;return;}
  login.disabled=true;piStatus.textContent='در حال اتصال...';
  try {
+ stage='SDK';
  if(!db || !window.Pi) throw new Error('SDK unavailable');
  if(!initialized){window.Pi.init({version:'2.0',sandbox:true});initialized=true;}
+ stage='PI_AUTH';
  const result=await window.Pi.authenticate(['username'],()=>{piStatus.textContent='پرداخت قبلی نیاز به بررسی دارد؛ پرداخت فعال نیست.';});
  if(typeof result?.accessToken!=='string'||!result.accessToken) throw new Error('Missing token');
+ stage='SERVER';
  const response=await fetch(url+'/functions/v1/mobinova-auth-verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accessToken:result.accessToken}),cache:'no-store',credentials:'omit'});
  const verified=await response.json();
- if(!response.ok||verified?.success!==true||!verified.session?.access_token||!verified.session?.refresh_token) throw new Error('Verification failed');
+ if(!response.ok||verified?.success!==true||!verified.session?.access_token||!verified.session?.refresh_token) throw Object.assign(new Error('Verification failed'),{status:response.status});
+ stage='SET_SESSION';
  const {error}=await db.auth.setSession({access_token:verified.session.access_token,refresh_token:verified.session.refresh_token});if(error) throw error;
  await showAccount();
- }catch{clearAccount('ورود یا دریافت پروفایل انجام نشد؛ دوباره تلاش کنید.');}
+ }catch(e){clearAccount(diagnostic(e));}
  finally{login.disabled=false;}
 });
 logout.addEventListener('click',async()=>{logout.disabled=true;login.disabled=true;try{const {error}=await db.auth.signOut({scope:'local'});if(error)throw error;clearAccount('از حساب فروشگاه خارج شدید.');}catch{piStatus.textContent='خروج انجام نشد؛ دوباره تلاش کنید.';}finally{logout.disabled=false;login.disabled=false;}});
