@@ -58,7 +58,7 @@ body{padding-bottom:85px}header{padding:20px 5%;background:linear-gradient(125de
 <div class="account"><button id="piLogin" type="button">ورود با حساب Pi</button><span id="piStatus" role="status" aria-live="polite"></span></div>
 </header>
 <main>
-<section id="accountPanel" hidden><h2>حساب مشتری</h2><p id="accountName"></p><button id="logout" type="button">خروج از حساب فروشگاه</button><button id="adminCheck" type="button">بررسی دسترسی مدیریت</button><p id="adminStatus" role="status" aria-live="polite"></p><div id="adminPanel" hidden><h3>مدیریت فروشگاه</h3><p id="adminIdentity"></p><p id="catalogStatus" role="status" aria-live="polite"></p><div id="adminWork"><section id="roomHome"><h2>مرکز مدیریت</h2><p>بخش موردنظر را انتخاب کنید.</p><div class="room-grid" id="roomTiles"></div></section><div id="roomNav" hidden><button type="button" id="roomBack">بازگشت به مرکز</button><h3 id="roomTitle"></h3></div><div id="roomPicker" hidden><input id="roomSearch" placeholder="جستجو در محصولات این صفحه"><select id="roomProduct" aria-label="انتخاب محصول"></select></div><button id="reloadCatalog" type="button">بارگذاری اطلاعات</button><form id="productForm"><h3 id="formTitle">افزودن محصول</h3><label>نام محصول<input name="name" required maxlength="200"></label><label>شناسه انگلیسی (مانند galaxy-a56)<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="160" dir="ltr"></label><label>برند<select name="brand_id" required></select></label><label>دسته‌بندی<select name="category_id" required></select></label><label>مدل<input name="model" maxlength="5000"></label><label>توضیحات<textarea name="description" maxlength="5000"></textarea></label><label>گارانتی<input name="warranty" maxlength="5000"></label><button type="submit">ذخیره محصول</button><p id="productSaved" role="status" aria-live="polite" aria-atomic="true" style="color:#17633b;margin:0"></p><button type="button" id="resetProduct">محصول جدید / انصراف از ویرایش</button></form><h3 id="productListTitle">محصولات ثبت‌شده</h3><div id="productList"></div><div class="actions" id="adminPages"><button id="prevPage">صفحه قبل</button><span id="pageLabel"></span><button id="nextPage">صفحه بعد</button></div></div></div></section>
+<section id="accountPanel" hidden><h2>حساب مشتری</h2><p id="accountName"></p><button id="logout" type="button">خروج از حساب فروشگاه</button><button id="adminCheck" type="button">بررسی دسترسی مدیریت</button><div style="margin:12px 0;padding:12px;background:#f7f5fc;border-radius:12px"><button id="paymentProbe" type="button">آزمایش اتصال API پرداخت (موقت)</button><p id="paymentProbeStatus" role="status" aria-live="polite"></p></div><p id="adminStatus" role="status" aria-live="polite"></p><div id="adminPanel" hidden><h3>مدیریت فروشگاه</h3><p id="adminIdentity"></p><p id="catalogStatus" role="status" aria-live="polite"></p><div id="adminWork"><section id="roomHome"><h2>مرکز مدیریت</h2><p>بخش موردنظر را انتخاب کنید.</p><div class="room-grid" id="roomTiles"></div></section><div id="roomNav" hidden><button type="button" id="roomBack">بازگشت به مرکز</button><h3 id="roomTitle"></h3></div><div id="roomPicker" hidden><input id="roomSearch" placeholder="جستجو در محصولات این صفحه"><select id="roomProduct" aria-label="انتخاب محصول"></select></div><button id="reloadCatalog" type="button">بارگذاری اطلاعات</button><form id="productForm"><h3 id="formTitle">افزودن محصول</h3><label>نام محصول<input name="name" required maxlength="200"></label><label>شناسه انگلیسی (مانند galaxy-a56)<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="160" dir="ltr"></label><label>برند<select name="brand_id" required></select></label><label>دسته‌بندی<select name="category_id" required></select></label><label>مدل<input name="model" maxlength="5000"></label><label>توضیحات<textarea name="description" maxlength="5000"></textarea></label><label>گارانتی<input name="warranty" maxlength="5000"></label><button type="submit">ذخیره محصول</button><p id="productSaved" role="status" aria-live="polite" aria-atomic="true" style="color:#17633b;margin:0"></p><button type="button" id="resetProduct">محصول جدید / انصراف از ویرایش</button></form><h3 id="productListTitle">محصولات ثبت‌شده</h3><div id="productList"></div><div class="actions" id="adminPages"><button id="prevPage">صفحه قبل</button><span id="pageLabel"></span><button id="nextPage">صفحه بعد</button></div></div></div></section>
 <div class="notice">
 نسخه آزمایشی Testnet — فروش و پرداخت هنوز فعال نیست.
 </div>
@@ -90,7 +90,7 @@ function clearAdmin(){adminEpoch++;adminPiToken=null;resetCatalog();adminPanel.h
 let stage = 'INIT';
 function diagnostic(e){const code=String(e?.code||e?.status||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);return 'خطا در مرحله '+stage+(code?' ('+code+')':'')+'؛ دوباره تلاش کنید.';}
 const db = window.supabase?.createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'mobinova-testnet-auth'}});
-function clearAccount(message='') {clearCart();clearAdmin();active=false;panel.hidden=true;name.textContent='';login.textContent='ورود با حساب Pi';piStatus.textContent=message;}
+function clearAccount(message='') {resetPaymentProbe();clearCart();clearAdmin();active=false;panel.hidden=true;name.textContent='';login.textContent='ورود با حساب Pi';piStatus.textContent=message;}
 async function showAccount(){
  stage='GET_USER';
  const {data,error}=await db.auth.getUser();
@@ -382,6 +382,29 @@ try{
  }catch(err){if(epoch===cartEpoch){msg.style.color='#b42318';msg.textContent=err.message||'نتیجه نامشخص است؛ دوباره همان درخواست را پیگیری کنید.';}}
  finally{checkoutForm.inert=false;if(epoch===cartEpoch){cartBusy=false;await refreshCheckoutRecovery();if(checkoutForm.hidden)await loadCart();}}
 });
+
+const paymentProbe=document.getElementById('paymentProbe');
+const paymentProbeStatus=document.getElementById('paymentProbeStatus');
+let paymentProbeEpoch=0, paymentProbeController=null;
+function resetPaymentProbe(){paymentProbeEpoch++;paymentProbeController?.abort();paymentProbeController=null;paymentProbe.disabled=false;paymentProbeStatus.textContent='';}
+paymentProbe.addEventListener('click',async()=>{
+ if(!active||paymentProbe.disabled)return;
+ const epoch=++paymentProbeEpoch;
+ const controller=new AbortController();paymentProbeController=controller;
+ const timer=setTimeout(()=>controller.abort(),25000);
+ paymentProbe.disabled=true;paymentProbeStatus.textContent='در حال آزمایش اتصال امن...';
+ try{
+  const {data,error}=await db.auth.getSession();
+  if(epoch!==paymentProbeEpoch||!active)return;
+  if(error||!data?.session?.access_token){paymentProbeStatus.textContent='نشست معتبر نیست؛ دوباره وارد شوید.';return;}
+  const r=await fetch(url+'/functions/v1/mobinova-payment',{method:'POST',headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+data.session.access_token},body:'{}',cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal});
+  const j=await r.json();if(epoch!==paymentProbeEpoch||!active)return;
+  const upstream=Number.isInteger(j?.pi_api_status)&&j.pi_api_status>=100&&j.pi_api_status<=599?' | Pi API: '+j.pi_api_status:'';
+  paymentProbeStatus.textContent=(r.ok&&j?.success===true&&j?.payment_enabled===false?'اتصال موفق؛ پرداخت غیرفعال است.':'آزمایش تأیید نشد.')+' | HTTP: '+r.status+upstream;
+ }catch{if(epoch===paymentProbeEpoch&&active)paymentProbeStatus.textContent='خطای ارتباط یا پاسخ نامعتبر؛ دوباره تلاش کنید.';}
+ finally{clearTimeout(timer);if(epoch===paymentProbeEpoch){paymentProbe.disabled=false;paymentProbeController=null;}}
+});
+
 restore();
 </script>
 </body>
