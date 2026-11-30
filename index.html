@@ -411,6 +411,31 @@ let testOrderId=null,testPayBusy=false;
 function showTestPayment(id){testOrderId=id;testPayButton.hidden=false;testPayStatus.textContent='پرداخت فقط پس از فعال‌سازی امن سرور قابل انجام است.';}
 async function testPaymentApi(action,fields={},uid){const {data,error}=await db.auth.getSession();if(error||!active||!data.session||data.session.user.id!==uid)throw new Error('نشست مشتری تغییر کرده است.');const r=await fetch(url+'/functions/v1/mobinova-payment',{method:'POST',headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action,...fields}),cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(25000)});const j=await r.json();if(!r.ok||j.success!==true)throw new Error('سرور پرداخت را تأیید نکرد ('+r.status+').');return j;}
 testPayButton.onclick=async()=>{if(testPayBusy||!active||!testOrderId)return;testPayBusy=true;testPayButton.disabled=true;const id=testOrderId;try{const {data}=await db.auth.getSession();const uid=data.session?.user.id;if(!uid)throw new Error('ابتدا وارد حساب شوید.');const gate=await testPaymentApi('diagnostic',{},uid);if(gate.payment_enabled!==true || true){testPayStatus.textContent='اتصال موفق؛ پرداخت آزمایشی هنوز از سرور فعال نشده است.';return;}const {data:order,error}=await db.from('orders').select('id,total_pi,status,reservation_expires_at,payment_started_at').eq('id',id).eq('user_id',uid).single();if(error||!order||order.status!=='awaiting_payment'||order.payment_started_at||Date.parse(order.reservation_expires_at)<=Date.now()||!Number.isFinite(Number(order.total_pi))||Number(order.total_pi)<=0)throw new Error('سفارش برای پرداخت جدید معتبر نیست.');if(!window.Pi||!confirm('پرداخت آزمایشی '+order.total_pi+' Test-Pi انجام شود؟'))return;let incomplete=false;await window.Pi.authenticate(['username','payments'],()=>{incomplete=true;});if(incomplete)throw new Error('پرداخت قبلی نیاز به بررسی دارد؛ پرداخت جدید شروع نشد.');const callbacks={onReadyForServerApproval:async payment_id=>{try{await testPaymentApi('approve',{payment_id},uid);testPayStatus.textContent='پرداخت تأیید اولیه شد.';}catch(e){testPayStatus.textContent=e.message;}},onReadyForServerCompletion:async(payment_id,txid)=>{try{await testPaymentApi('complete',{payment_id,txid},uid);testPayStatus.textContent='پرداخت و ثبت سفارش تأیید شد.';testPayButton.hidden=true;}catch(e){testPayStatus.textContent=e.message+'؛ پرداخت مجدد نکنید.';}},onCancel:async payment_id=>{try{await testPaymentApi('cancel',{payment_id},uid);testPayStatus.textContent='لغو پرداخت تأیید شد.';}catch(e){testPayStatus.textContent='لغو نیاز به بررسی دارد.';}},onError:()=>{testPayStatus.textContent='نتیجه پرداخت نامشخص است؛ پرداخت مجدد نکنید.';}};window.Pi.createPayment({amount:Number(order.total_pi),memo:'MobiNova Testnet order',metadata:{order_id:id}},callbacks);testPayStatus.textContent='در انتظار نتیجه پرداخت؛ پرداخت مجدد نکنید.';return;}catch(e){testPayStatus.textContent=e.message;}finally{testPayBusy=false;testPayButton.disabled=false;}};
+const recoveryButton=button('بررسی پرداخت‌های ناقص',async()=>{
+ if(!active||recoveryButton.disabled)return;
+ recoveryButton.disabled=true;recoveryStatus.textContent='در حال بررسی...';
+ let uid;
+ try{
+ const {data,error}=await db.auth.getSession();uid=data?.session?.user?.id;if(error||!uid)throw new Error('نشست معتبر نیست.');
+ const result=await testPaymentApi('pending_payments',{},uid);
+ if(!Array.isArray(result.orders))throw new Error('پاسخ سرور نامعتبر است.');
+ const messages=[];
+ for(const order of result.orders){
+ const payments=Array.isArray(order.payments)?order.payments:[];
+ if(!payments.length)messages.push('سفارش '+order.order_id+' — پرداخت ثبت نشده؛ نیاز به بررسی.');
+ for(const payment of payments){
+ try{const r=await testPaymentApi('recover_payment',{payment_id:payment.payment_id},uid);const labels={applied:'ثبت شده',cancelled:'لغو شده در شبکه',ready_to_apply:'نیاز به ثبت نهایی',ready_to_complete:'نیاز به تکمیل',needs_review:'نیاز به بررسی'};messages.push('سفارش '+order.order_id+' — '+(labels[r.recovery_state]||'وضعیت نامشخص'));}catch{messages.push('سفارش '+order.order_id+' — بررسی تراکنش ناموفق؛ پرداخت مجدد نکنید.');}
+ }
+ }
+ const current=await db.auth.getSession();if(!active||current.data?.session?.user?.id!==uid)return;
+ recoveryStatus.textContent=messages.length?messages.join('\n'):'پرداخت ناقص ثبت‌شده‌ای برای حساب شما یافت نشد.';
+ }catch(e){if(active)recoveryStatus.textContent='بررسی ناموفق؛ دوباره تلاش کنید.';}
+ finally{recoveryButton.disabled=false;}
+});
+const recoveryStatus=node('p','');recoveryStatus.setAttribute('role','status');recoveryStatus.style.whiteSpace='pre-line';
+paymentProbeStatus.after(recoveryButton,recoveryStatus);
+logout.addEventListener('click',()=>{recoveryStatus.textContent='';});
+
 restore();
 </script>
 </body>
