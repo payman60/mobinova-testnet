@@ -50,6 +50,8 @@ body{padding-bottom:85px}header{padding:20px 5%;background:linear-gradient(125de
 #paymentView{background:white;border:1px solid #e5def2;border-radius:22px;padding:20px;margin:12px 0;box-shadow:0 8px 28px #30145e12}#paymentView h2{color:#51249b;margin:0}#paymentView .pay-item{display:flex;gap:12px;align-items:center;border-bottom:1px solid #eee;padding:12px 0}#paymentView img{width:76px;height:76px;object-fit:contain;background:#faf9fd;border-radius:12px}#paymentView small{display:block;color:#706680}#paymentView button{width:100%;margin-top:10px;min-height:48px}#paymentView .pay-id{overflow-wrap:anywhere;font-size:12px;color:#706680}#paymentView[data-paid=true] h2{color:#17633b}#paymentView #testPayStatus{overflow-wrap:anywhere}#paymentView .pay-total{font-size:23px;color:#51249b;font-weight:bold;direction:ltr} 
 
 #orderAdmin{display:grid;gap:12px;margin:12px 0;color:#30234e}#orderAdmin .order-toolbar,#orderAdmin .order-card,#orderAdmin .order-detail{background:#fff;border:1px solid #e5def2;border-radius:16px;padding:14px;display:grid;gap:10px;overflow-wrap:anywhere}#orderAdmin .order-toolbar{margin:0}#orderAdmin .order-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}#orderAdmin .order-pill{border-radius:100px;background:#eee7fa;padding:5px 10px;font-size:.85em;color:#51249b;font-weight:bold}#orderAdmin .order-line{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid #f1edf7;padding:6px 0}#orderAdmin .order-primary{background:#51249b!important;color:white!important;border:0!important}#orderAdmin .order-list{display:grid;gap:10px}#orderAdmin p,#orderAdmin h4{margin:0}#orderAdmin .order-note{font-size:.9em;color:#625b72}#orderAdmin .order-detail:empty{display:none}#orderAdmin button:disabled{opacity:.5}#orderAdmin .order-value{unicode-bidi:plaintext}
+#myOrdersPanel{display:grid;gap:12px;margin:12px 0;color:#30234e}#myOrdersPanel .order-toolbar,#myOrdersPanel .order-card,#myOrdersPanel .order-detail{background:#fff;border:1px solid #e5def2;border-radius:16px;padding:14px;display:grid;gap:10px;overflow-wrap:anywhere}#myOrdersPanel .order-toolbar{margin:0}#myOrdersPanel .order-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}#myOrdersPanel .order-pill{border-radius:100px;background:#eee7fa;padding:5px 10px;font-size:.85em;color:#51249b;font-weight:bold}#myOrdersPanel .order-line{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid #f1edf7;padding:6px 0}#myOrdersPanel .order-primary{background:#51249b!important;color:white!important;border:0!important}#myOrdersPanel .order-list{display:grid;gap:10px}#myOrdersPanel p,#myOrdersPanel h4{margin:0}#myOrdersPanel .order-note{font-size:.9em;color:#625b72}#myOrdersPanel .order-detail:empty{display:none}#myOrdersPanel button:disabled{opacity:.5}#myOrdersPanel .order-value{unicode-bidi:plaintext}
+#myOrdersPanel[hidden]{display:none!important}#myOrdersOpen{display:block;width:100%;margin:12px 0;background:#51249b;color:#fff;border:0;border-radius:12px;padding:13px;font-weight:bold;font-size:1em}#myOrdersPanel .order-value{max-width:100%;overflow-wrap:anywhere}#myOrdersPanel .order-progress{display:grid;gap:6px;padding:12px;border-radius:12px;background:#f7f5fc}#myOrdersPanel .order-progress p{padding:4px 0}#myOrdersPanel .order-primary{width:100%;padding:12px;border-radius:12px}#myOrdersPanel .order-heading button{padding:8px}#myOrdersPanel .order-note{overflow-wrap:anywhere}
 </style>
 <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -94,7 +96,7 @@ function clearAdmin(){adminEpoch++;adminPiToken=null;resetCatalog();adminPanel.h
 let stage = 'INIT';
 function diagnostic(e){const code=String(e?.code||e?.status||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);return 'خطا در مرحله '+stage+(code?' ('+code+')':'')+'؛ دوباره تلاش کنید.';}
 const db = window.supabase?.createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'mobinova-testnet-auth'}});
-function clearAccount(message='') {resetPaymentProbe();clearCart();clearAdmin();active=false;panel.hidden=true;name.textContent='';login.textContent='ورود با حساب Pi';piStatus.textContent=message;}
+function clearAccount(message='') {resetMyOrders();resetPaymentProbe();clearCart();clearAdmin();active=false;panel.hidden=true;name.textContent='';login.textContent='ورود با حساب Pi';piStatus.textContent=message;}
 async function showAccount(){
  stage='GET_USER';
  const {data,error}=await db.auth.getUser();
@@ -114,9 +116,9 @@ async function restore(){
  catch(e) {clearAccount(diagnostic(e));}
  finally {login.disabled=false;}
 }
-if(db) db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT') clearAccount('از حساب فروشگاه خارج شدید.');});
+if(db) db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_IN')resetMyOrders();if(event==='SIGNED_OUT') clearAccount('از حساب فروشگاه خارج شدید.');});
 login.addEventListener('click',async()=>{
- if(active){panel.hidden=!panel.hidden;if(panel.hidden)clearAdmin();return;}
+ if(active){panel.hidden=!panel.hidden;if(panel.hidden){resetMyOrders();clearAdmin();}return;}
  login.disabled=true;piStatus.textContent='در حال اتصال...';
  try {
  stage='SDK';
@@ -135,8 +137,9 @@ login.addEventListener('click',async()=>{
  }catch(e){clearAccount(diagnostic(e));}
  finally{login.disabled=false;}
 });
-logout.addEventListener('click',async()=>{clearAdmin();logout.disabled=true;login.disabled=true;try{const {error}=await db.auth.signOut({scope:'local'});if(error)throw error;clearAccount('از حساب فروشگاه خارج شدید.');}catch{piStatus.textContent='خروج انجام نشد؛ دوباره تلاش کنید.';}finally{logout.disabled=false;login.disabled=false;}});
+logout.addEventListener('click',async()=>{resetMyOrders();clearAdmin();logout.disabled=true;login.disabled=true;try{const {error}=await db.auth.signOut({scope:'local'});if(error)throw error;clearAccount('از حساب فروشگاه خارج شدید.');}catch{piStatus.textContent='خروج انجام نشد؛ دوباره تلاش کنید.';}finally{logout.disabled=false;login.disabled=false;}});
 adminCheck.addEventListener('click',async()=>{
+ resetMyOrders();
  if(!active || adminCheck.disabled)return;
  clearAdmin();const epoch=adminEpoch;adminCheck.disabled=true;
  adminStatus.textContent='در حال بررسی هویت مدیر...';
@@ -300,7 +303,7 @@ function customerCard(p,epoch,signal){const card=document.createElement('article
 function renderStore(){document.getElementById('clearSearch').hidden=!document.getElementById('search').value;const q=document.getElementById('search').value.trim().toLowerCase();const rows=storefrontRows.filter(p=>(!savedMode||savedIds.has(String(p.id)))&&(!selectedFilter||categoryOf(p)===selectedFilter)&&(!selectedBrand||(selectedBrand==='سایر برندها'?!brandNames.includes(brandOf(p)):brandOf(p)===selectedBrand))&&[p.name,p.model,p.description,brandOf(p),categoryOf(p)].some(x=>String(x||'').toLowerCase().includes(q)));customerList.replaceChildren();for(const p of rows)customerList.append(customerCard(p,customerEpoch,customerController?.signal));document.getElementById('filterStatus').textContent=(savedMode?'علاقه‌مندی‌های این صفحه: ':'محصولات این صفحه: ')+rows.length;if(!rows.length)customerList.append(node('p','محصولی یافت نشد.'));}
 function openDetail(p){document.getElementById('cartPage').hidden=true;detailController?.abort();detailController=new AbortController();const serial=++detailSerial;document.getElementById('storeHome').hidden=true;document.getElementById('productDetail').hidden=false;const target=document.getElementById('detailContent');target.replaceChildren();const card=detailCard(p,customerEpoch,detailController.signal);target.append(card);const heart=button(savedIds.has(String(p.id))?'♥ حذف از علاقه‌مندی':'♡ افزودن به علاقه‌مندی',()=>{if(serial!==detailSerial)return;toggleSaved(String(p.id));heart.textContent=savedIds.has(String(p.id))?'♥ حذف از علاقه‌مندی':'♡ افزودن به علاقه‌مندی';});card.prepend(heart);window.scrollTo(0,0);}
 function closeDetail(){detailSerial++;detailController?.abort();closePhoto();document.getElementById('detailContent').replaceChildren();document.getElementById('productDetail').hidden=true;document.getElementById('storeHome').hidden=false;}
-function nav(id){if(id!=="navCart")resetCheckout();document.getElementById('cartPage').hidden=id!=='navCart';if(id!=='navCart')document.getElementById('storeHome').hidden=false;for(const x of ['navHome','navSearch','navSaved','navCart','navAccount'])document.getElementById(x).setAttribute('aria-pressed',String(x===id));}
+function nav(id){if(id!=='navAccount')resetMyOrders();if(id!=="navCart")resetCheckout();document.getElementById('cartPage').hidden=id!=='navCart';if(id!=='navCart')document.getElementById('storeHome').hidden=false;for(const x of ['navHome','navSearch','navSaved','navCart','navAccount'])document.getElementById(x).setAttribute('aria-pressed',String(x===id));}
 document.getElementById('detailBack').onclick=closeDetail;document.getElementById('search').oninput=renderStore;document.getElementById('storeSearchForm').onsubmit=e=>{e.preventDefault();renderStore();document.getElementById('search').blur();};document.getElementById('clearSearch').onclick=()=>{document.getElementById('search').value='';renderStore();document.getElementById('search').focus();};
 document.getElementById('navHome').onclick=()=>{closeDetail();savedMode=false;selectedFilter='';selectedBrand='';document.getElementById('search').value='';nav('navHome');filters();renderStore();window.scrollTo(0,0);};
 document.getElementById('navSearch').onclick=()=>{closeDetail();savedMode=false;nav('navSearch');renderStore();document.getElementById('search').focus();};
@@ -475,6 +478,53 @@ const recoveryButton=button('بررسی پرداخت‌های ناقص',async()=
 const recoveryStatus=node('p','');recoveryStatus.setAttribute('role','status');recoveryStatus.style.whiteSpace='pre-line';
 paymentProbeStatus.after(recoveryButton,recoveryStatus);const recentOrderButton=button('مشاهده آخرین سفارش این نشست',()=>{if(!active||!testOrderId)return;document.getElementById('navCart').click();paymentView.hidden=false;syncPaymentView();});paymentProbeStatus.before(recentOrderButton);
 logout.addEventListener('click',()=>{recoveryStatus.textContent='';});
+
+
+// MobiNova 516: persistent customer order history, read-only and session scoped.
+const myOrdersOpen=button('سفارش‌های من',()=>{if(!active)return;clearAdmin();myOrdersPanel.hidden=false;loadMyOrders(0);myOrdersPanel.scrollIntoView({block:'start'});});
+myOrdersOpen.id='myOrdersOpen';name.after(myOrdersOpen);
+const myOrdersPanel=node('section','');myOrdersPanel.id='myOrdersPanel';myOrdersPanel.hidden=true;
+const myOrdersHead=node('div','');myOrdersHead.className='order-heading';
+myOrdersHead.append(node('h3','سفارش‌های من'),button('بستن',()=>resetMyOrders()));
+const myOrdersStatus=node('p','');myOrdersStatus.setAttribute('role','status');myOrdersStatus.setAttribute('aria-live','polite');
+const myOrdersRefresh=button('تازه‌سازی سفارش‌ها',()=>loadMyOrders(myOrdersPage));myOrdersRefresh.className='order-primary';
+const myOrdersRows=node('div','');myOrdersRows.className='order-list';
+const myOrdersDetail=node('div','');myOrdersDetail.className='order-detail';
+const myOrdersPager=node('div','');myOrdersPager.className='order-heading';myOrdersPager.hidden=true;
+const myOrdersPrev=button('قبلی',()=>loadMyOrders(myOrdersPage-1)),myOrdersNext=button('بعدی',()=>loadMyOrders(myOrdersPage+1)),myOrdersPageLabel=node('span','');
+myOrdersPager.append(myOrdersPrev,myOrdersPageLabel,myOrdersNext);
+myOrdersPanel.append(myOrdersHead,node('p','تاریخچه خرید، وضعیت ارسال و کد رهگیری سفارش‌های حساب شما'),myOrdersRefresh,myOrdersStatus,myOrdersRows,myOrdersPager,myOrdersDetail);myOrdersOpen.after(myOrdersPanel);
+let myOrdersEpoch=0,myOrdersController=null,myOrdersPage=0;
+function resetMyOrders(){myOrdersEpoch++;myOrdersController?.abort();myOrdersController=null;myOrdersPage=0;myOrdersPanel.hidden=true;myOrdersRows.replaceChildren();myOrdersDetail.replaceChildren();myOrdersStatus.textContent='';myOrdersPager.hidden=true;myOrdersRefresh.disabled=false;}
+function myOrdersCurrent(e){return active&&!myOrdersPanel.hidden&&myOrdersEpoch===e;}
+function myOrdersStart(){myOrdersController?.abort();myOrdersController=new AbortController();return {epoch:++myOrdersEpoch,signal:myOrdersController.signal};}
+async function myOrdersApi(action,fields,e,signal){
+ const {data,error}=await db.auth.getSession();const session=data?.session;const uid=session?.user?.id;
+ if(error||!uid||!myOrdersCurrent(e))throw new Error('session');
+ const r=await fetch(url+'/functions/v1/mobinova-checkout',{method:'POST',headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+session.access_token},body:JSON.stringify({action,...fields}),cache:'no-store',credentials:'omit',redirect:'error',signal});
+ const j=await r.json();const current=await db.auth.getSession();
+ if(!myOrdersCurrent(e)||current.error||current.data?.session?.user?.id!==uid)throw new Error('session');
+ if(!r.ok||j?.success!==true)throw Object.assign(new Error('api'),{status:r.status});return j;
+}
+function myOrdersFailure(e,err){if(!myOrdersCurrent(e))return;myOrdersStatus.textContent=err?.status===401||err?.status===403?'نشست یا دسترسی معتبر نیست. دوباره وارد حساب شوید.':'دریافت سفارش ناموفق بود'+(Number.isInteger(err?.status)?' ('+err.status+')':'')+'؛ دوباره تلاش کنید.';}
+async function loadMyOrders(p){
+ if(!active||myOrdersPanel.hidden||!Number.isInteger(p)||p<0||p>10000)return;
+ const {epoch:e,signal}=myOrdersStart();myOrdersRows.replaceChildren();myOrdersDetail.replaceChildren();myOrdersPager.hidden=true;myOrdersRefresh.disabled=true;myOrdersStatus.textContent='در حال دریافت سفارش‌ها...';
+ try{const j=await myOrdersApi('list_my_orders',{page:p},e,signal);if(!myOrdersCurrent(e))return;if(!Array.isArray(j.data))throw new Error('invalid');myOrdersPage=p;const count=j.count;myOrdersStatus.textContent=j.data.length?(Number.isSafeInteger(count)?'تعداد سفارش‌ها: '+count:'سفارش‌ها دریافت شد.'):'سفارشی در این صفحه یافت نشد.';
+ for(const o of j.data){const card=node('article','');card.className='order-card';const h=node('div','');h.className='order-heading';const pill=node('span',orderState(o.status));pill.className='order-pill';h.append(node('strong','سفارش '+orderNumber(o.order_number)),pill);card.append(h);orderLine(card,'مبلغ نهایی',orderMoney(o.total_pi));orderLine(card,'تاریخ ثبت',orderDate(o.created_at));if(o.tracking_code)orderLine(card,'کد رهگیری',o.tracking_code);const b=button('مشاهده جزئیات سفارش',()=>openMyOrder(o.id));b.className='order-primary';card.append(b);myOrdersRows.append(card);}
+ myOrdersPager.hidden=p===0&&j.data.length<25;myOrdersPrev.disabled=p===0;myOrdersNext.disabled=p>=10000||(Number.isSafeInteger(count)?(p+1)*25>=count:j.data.length<25);myOrdersPageLabel.textContent='صفحه '+(p+1);
+ }catch(err){myOrdersFailure(e,err);}finally{if(myOrdersCurrent(e))myOrdersRefresh.disabled=false;}
+}
+function myOrdersTracking(target,code){if(!code)return;const value=String(code);orderLine(target,'کد رهگیری',value);const note=node('p','');note.className='order-note';note.setAttribute('role','status');const b=button('کپی کد رهگیری',async()=>{try{if(!navigator.clipboard?.writeText)throw new Error('clipboard');await navigator.clipboard.writeText(value);note.textContent='کد رهگیری کپی شد.';}catch{note.textContent='کپی خودکار ممکن نیست؛ کد را انتخاب و کپی کنید.';}});target.append(b,note);}
+async function openMyOrder(id){if(!active||myOrdersPanel.hidden)return;const {epoch:e,signal}=myOrdersStart();myOrdersDetail.replaceChildren();myOrdersRefresh.disabled=true;myOrdersStatus.textContent='در حال دریافت جزئیات...';
+ try{const j=await myOrdersApi('get_my_order',{id},e,signal);if(!myOrdersCurrent(e))return;const o=j.data;if(!o||o.id!==id)throw new Error('invalid');myOrdersDetail.append(node('h4','جزئیات سفارش '+orderNumber(o.order_number)),button('بستن جزئیات',()=>{myOrdersDetail.replaceChildren();}));orderLine(myOrdersDetail,'وضعیت',orderState(o.status));orderLine(myOrdersDetail,'تاریخ ثبت',orderDate(o.created_at));
+ const steps=['paid','processing','shipped','delivered'];const idx=steps.indexOf(o.status);if(idx>=0){const progress=node('div','');progress.className='order-progress';progress.append(node('strong','مراحل ارسال'));steps.forEach((v,i)=>progress.append(node('p',(i<=idx?'✓ ':'○ ')+orderState(v))));myOrdersDetail.append(progress);}
+ orderLine(myOrdersDetail,'جمع کالاها',orderMoney(o.subtotal_pi));orderLine(myOrdersDetail,'هزینه ارسال',orderMoney(o.shipping_pi));orderLine(myOrdersDetail,'مبلغ نهایی',orderMoney(o.total_pi));myOrdersTracking(myOrdersDetail,o.tracking_code);
+ const a=o.shipping_address;if(a&&typeof a==='object'&&!Array.isArray(a)){myOrdersDetail.append(node('h4','مشخصات گیرنده'));for(const [k,l] of [['full_name','نام گیرنده'],['phone','موبایل'],['province','استان'],['city','شهر'],['address','نشانی'],['postal_code','کد پستی']])orderLine(myOrdersDetail,l,a[k]);}
+ myOrdersDetail.append(node('h4','اقلام سفارش'));for(const item of Array.isArray(o.order_items)?o.order_items:[]){const c=node('div','');c.className='order-card';c.append(node('strong',String(item.product_name??'کالا')),node('p',[item.color,item.ram_gb==null?'':'رم '+item.ram_gb+' GB',item.storage_gb==null?'':'حافظه '+item.storage_gb+' GB',item.sku].filter(Boolean).join(' · ')));orderLine(c,'تعداد',item.quantity);orderLine(c,'قیمت واحد',orderMoney(item.unit_price_pi));orderLine(c,'جمع',orderMoney(item.total_pi));myOrdersDetail.append(c);}
+ myOrdersStatus.textContent='جزئیات سفارش دریافت شد.';myOrdersDetail.scrollIntoView({block:'start'});
+ }catch(err){myOrdersFailure(e,err);}finally{if(myOrdersCurrent(e))myOrdersRefresh.disabled=false;}
+}
 
 restore();
 </script>
