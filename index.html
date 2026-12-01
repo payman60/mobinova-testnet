@@ -48,7 +48,7 @@ body{padding-bottom:85px}header{padding:20px 5%;background:linear-gradient(125de
 #checkoutForm{display:grid;gap:12px;margin:14px 0;background:white;border:1px solid #e5def2;border-radius:16px;padding:16px}#checkoutForm label{display:grid;gap:4px;font-weight:bold;font-size:14px}#checkoutForm input,#checkoutForm textarea{width:100%;min-width:0;border:1px solid #d9d1e8;border-radius:10px;padding:12px;font:inherit;background:#faf9fd;color:#242039}#checkoutForm input:focus,#checkoutForm textarea:focus{outline:2px solid #7545c7}.checkout-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#checkoutOpen,#checkoutReview{width:100%;margin-top:10px;min-height:48px}#checkoutForm button:disabled{opacity:.5}#checkoutStatus{overflow-wrap:anywhere}#checkoutForm h3{margin:0}
 
 #paymentView{background:white;border:1px solid #e5def2;border-radius:22px;padding:20px;margin:12px 0;box-shadow:0 8px 28px #30145e12}#paymentView h2{color:#51249b;margin:0}#paymentView .pay-item{display:flex;gap:12px;align-items:center;border-bottom:1px solid #eee;padding:12px 0}#paymentView img{width:76px;height:76px;object-fit:contain;background:#faf9fd;border-radius:12px}#paymentView small{display:block;color:#706680}#paymentView button{width:100%;margin-top:10px;min-height:48px}#paymentView .pay-id{overflow-wrap:anywhere;font-size:12px;color:#706680}#paymentView[data-paid=true] h2{color:#17633b}#paymentView #testPayStatus{overflow-wrap:anywhere}#paymentView .pay-total{font-size:23px;color:#51249b;font-weight:bold;direction:ltr} 
-</style>
+#accountPanel>button,#accountPanel .order-summary>button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:#51249b;color:white;margin:4px;cursor:pointer}#accountPanel button:disabled{opacity:.5}#accountPanel .cart-row{overflow-wrap:anywhere}#accountPanel .cart-row h4{margin:4px 0;color:#51249b}</style>
 <script src="https://sdk.minepi.com/pi-sdk.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -92,7 +92,7 @@ function clearAdmin(){adminEpoch++;adminPiToken=null;resetCatalog();adminPanel.h
 let stage = 'INIT';
 function diagnostic(e){const code=String(e?.code||e?.status||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);return 'خطا در مرحله '+stage+(code?' ('+code+')':'')+'؛ دوباره تلاش کنید.';}
 const db = window.supabase?.createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'mobinova-testnet-auth'}});
-function clearAccount(message='') {resetPaymentProbe();clearCart();clearAdmin();active=false;panel.hidden=true;name.textContent='';login.textContent='ورود با حساب Pi';piStatus.textContent=message;}
+function clearAccount(message='') {resetPaymentProbe();clearOrderHistory();clearCart();clearAdmin();active=false;panel.hidden=true;name.textContent='';login.textContent='ورود با حساب Pi';piStatus.textContent=message;}
 async function showAccount(){
  stage='GET_USER';
  const {data,error}=await db.auth.getUser();
@@ -443,8 +443,23 @@ const recoveryButton=button('بررسی پرداخت‌های ناقص',async()=
 });
 const recoveryStatus=node('p','');recoveryStatus.setAttribute('role','status');recoveryStatus.style.whiteSpace='pre-line';
 paymentProbeStatus.after(recoveryButton,recoveryStatus);const recentOrderButton=button('مشاهده آخرین سفارش این نشست',()=>{if(!active||!testOrderId)return;document.getElementById('navCart').click();paymentView.hidden=false;syncPaymentView();});paymentProbeStatus.before(recentOrderButton);
+adminPanel.prepend(paymentProbe.parentElement);
+recentOrderButton.hidden=true;
 logout.addEventListener('click',()=>{recoveryStatus.textContent='';});
 
+const historyBox=document.createElement('section');historyBox.className='order-summary';
+const historyRows=document.createElement('div'), historyStatus=node('p','');historyStatus.setAttribute('role','status');
+let historyEpoch=0,historyPage=0;
+const historyPrev=button('صفحه قبل',()=>loadHistory(Math.max(0,historyPage-1))),historyNext=button('صفحه بعد',()=>loadHistory(historyPage+1));
+const historyReload=button('تازه‌سازی سفارش‌ها',()=>loadHistory(0));
+historyBox.append(node('h3','سفارش‌های من'),node('p','تاریخچه خریدهای آزمایشی شما'),historyReload,historyStatus,historyRows,historyPrev,historyNext);panel.insertBefore(historyBox,adminStatus);historyPrev.disabled=true;historyNext.disabled=true;
+function clearOrderHistory(){historyEpoch++;historyPage=0;historyRows.replaceChildren();historyStatus.textContent='';historyPrev.disabled=true;historyNext.disabled=true;}
+function historyMoney(v){if(v===null||v===undefined)return 'نامشخص';const m=String(v).match(/^(\d+)(?:\.(\d{1,7}))?$/);return m?m[1]+'.'+(m[2]||'').padEnd(7,'0')+' Pi':'نامشخص';}
+function historyLine(parent,label,value){const row=document.createElement('div');row.className='summary-line';row.append(node('span',label),node('b',String(value??'—')));parent.append(row);}
+const orderLabels={paid:'پرداخت شده',pending_payment:'در انتظار پرداخت',pending:'در انتظار بررسی',processing:'در حال پردازش',shipped:'ارسال شده',delivered:'تحویل داده شده',cancelled:'لغو شده',expired:'منقضی شده',refunded:'بازپرداخت شده',completed:'تکمیل شده'};
+async function loadHistory(page=0){const e=++historyEpoch;historyRows.replaceChildren();historyPrev.disabled=true;historyNext.disabled=true;historyStatus.textContent='در حال دریافت سفارش‌ها...';try{const {data,error}=await db.auth.getUser();if(error||!active||!data.user||e!==historyEpoch)return;const uid=data.user.id;const result=await db.from('orders').select('id,order_number,status,subtotal_pi,shipping_pi,total_pi,tracking_code,created_at').eq('user_id',uid).order('created_at',{ascending:false}).order('id',{ascending:false}).range(page*10,page*10+10);if(e!==historyEpoch||!active)return;if(result.error)throw result.error;historyPage=page;historyStatus.textContent=result.data.length?'صفحه '+(page+1):'سفارشی یافت نشد.';historyPrev.disabled=page===0;historyNext.disabled=result.data.length<=10;for(const o of result.data.slice(0,10)){const card=document.createElement('article');card.className='cart-row';card.append(node('h4','سفارش '+(o.order_number??o.id)),node('p',new Date(o.created_at).toLocaleString('fa-IR')),node('p','وضعیت: '+(orderLabels[o.status]||o.status||'نامشخص')));historyLine(card,'مبلغ نهایی',historyMoney(o.total_pi));historyLine(card,'کد رهگیری',o.tracking_code||'هنوز ثبت نشده');const detail=document.createElement('div');detail.hidden=true;const open=button('مشاهده جزئیات و رسید',async()=>{if(!detail.hidden){detail.hidden=true;return;}detail.hidden=false;detail.replaceChildren(node('p','در حال دریافت جزئیات...'));open.disabled=true;try{const r=await db.from('order_items').select('product_name,color,ram_gb,storage_gb,quantity,unit_price_pi,total_pi').eq('order_id',o.id).order('id');if(e!==historyEpoch||!active)return;if(r.error)throw r.error;detail.replaceChildren(node('h4',o.status==='paid'?'رسید پرداخت سفارش':'جزئیات سفارش'));for(const i of r.data){detail.append(node('strong',i.product_name),node('p',[i.color,i.ram_gb==null?'':'رم '+i.ram_gb+' GB',i.storage_gb==null?'':'حافظه '+i.storage_gb+' GB','تعداد '+i.quantity].filter(Boolean).join(' | ')));historyLine(detail,'قیمت واحد',historyMoney(i.unit_price_pi));historyLine(detail,'جمع کالا',historyMoney(i.total_pi));}historyLine(detail,'جمع کالاها',historyMoney(o.subtotal_pi));historyLine(detail,'هزینه ارسال',historyMoney(o.shipping_pi));historyLine(detail,'مبلغ نهایی',historyMoney(o.total_pi));detail.append(node('small','شناسه: '+o.id));}catch{if(e===historyEpoch)detail.replaceChildren(node('p','دریافت جزئیات ناموفق بود؛ دوباره تلاش کنید.'));}finally{open.disabled=false;}});card.append(open,detail);historyRows.append(card);}}catch{if(e===historyEpoch)historyStatus.textContent='دریافت سفارش‌ها ناموفق بود؛ دوباره تلاش کنید.';}}
+const oldAccountNav=document.getElementById('navAccount').onclick;document.getElementById('navAccount').onclick=()=>{oldAccountNav();if(active){document.getElementById('storeHome').hidden=true;loadHistory(0);}};
+login.addEventListener('click',()=>{if(active&&!panel.hidden)loadHistory(0);});
 restore();
 </script>
 </body>
