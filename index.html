@@ -649,14 +649,32 @@ restore();
   let records=attrRecords.get(el);if(!records){records={};attrRecords.set(el,records);}
   for(const name of ['placeholder','aria-label','title','alt']){const value=el.getAttribute(name);if(value===null)continue;let rec=records[name];if(!rec||rec.output!==value)rec={original:value,output:value};const output=translate(rec.original);rec.output=output;records[name]=rec;if(value!==output)el.setAttribute(name,output);}
  }
+
+ // Localize constraint-validation feedback without altering native validation rules.
+ const validationMessages={
+  required:['لطفاً این قسمت را تکمیل کنید.','Please complete this field.','تکایە ئەم خانەیە پڕ بکەرەوە.','يرجى ملء هذا الحقل.','Lütfen bu alanı doldurun.','请填写此字段。'],
+  pattern:['لطفاً اطلاعات را با قالب صحیح وارد کنید.','Please enter information in the correct format.','تکایە زانیاری بە فۆرماتی دروست بنووسە.','يرجى إدخال المعلومات بالتنسيق الصحيح.','Lütfen bilgileri doğru biçimde girin.','请按正确格式填写。'],
+  short:['متن واردشده بیش از حد کوتاه است.','The entered text is too short.','دەقی نووسراو زۆر کورتە.','النص المدخل قصير جدًا.','Girilen metin çok kısa.','输入内容太短。'],
+  long:['متن واردشده بیش از حد طولانی است.','The entered text is too long.','دەقی نووسراو زۆر درێژە.','النص المدخل طويل جدًا.','Girilen metin çok uzun.','输入内容太长。'],
+  range:['مقدار واردشده خارج از محدوده مجاز است.','The value is outside the allowed range.','بڕەکە لە دەرەوەی سنووری ڕێگەپێدراوە.','القيمة خارج النطاق المسموح.','Değer izin verilen aralığın dışında.','输入值超出允许范围。'],
+  invalid:['لطفاً مقدار معتبری وارد کنید.','Please enter a valid value.','تکایە بڕێکی دروست بنووسە.','يرجى إدخال قيمة صالحة.','Lütfen geçerli bir değer girin.','请输入有效值。']
+ };
+ const validationErrors=new Map();let validationSerial=0,invalidFocusPending=false;
+ function validationText(el){const v=el.validity;const k=v.valueMissing?'required':v.patternMismatch||v.typeMismatch?'pattern':v.tooShort?'short':v.tooLong?'long':v.rangeOverflow||v.rangeUnderflow?'range':'invalid';return validationMessages[k][Math.max(0,languages.indexOf(language)+1)];}
+ function clearValidation(el){const record=validationErrors.get(el);if(!record)return;record.message.remove();if(record.invalid===null)el.removeAttribute('aria-invalid');else el.setAttribute('aria-invalid',record.invalid);const ids=(el.getAttribute('aria-describedby')||'').split(/\s+/).filter(x=>x&&x!==record.message.id);if(ids.length)el.setAttribute('aria-describedby',ids.join(' '));else el.removeAttribute('aria-describedby');validationErrors.delete(el);}
+ function updateValidation(){for(const [el,record] of validationErrors){if(!el.isConnected||el.validity.valid)clearValidation(el);else{const message=validationText(el);if(record.message.textContent!==message)record.message.textContent=message;}}}
+ document.addEventListener('invalid',event=>{const el=event.target;if(!(el instanceof HTMLInputElement||el instanceof HTMLSelectElement||el instanceof HTMLTextAreaElement)||!el.willValidate)return;event.preventDefault();let record=validationErrors.get(el);if(!record){const message=document.createElement('span');message.id='mn-validation-'+(++validationSerial);message.setAttribute('data-mn-original','');message.setAttribute('role','alert');message.style.cssText='display:block;color:#a12626;font-size:.86rem;font-weight:600;margin:6px 0 8px;line-height:1.55;';record={message,invalid:el.getAttribute('aria-invalid')};validationErrors.set(el,record);el.insertAdjacentElement('afterend',message);el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby',((el.getAttribute('aria-describedby')||'')+' '+message.id).trim());}record.message.textContent=validationText(el);if(!invalidFocusPending){invalidFocusPending=true;el.focus();queueMicrotask(()=>{invalidFocusPending=false;});}},true);
+ for(const event of ['input','change'])document.addEventListener(event,e=>{if(validationErrors.has(e.target)){if(e.target.validity.valid)clearValidation(e.target);else validationErrors.get(e.target).message.textContent=validationText(e.target);}},true);
+ document.addEventListener('reset',e=>{for(const el of validationErrors.keys())if(el.form===e.target)clearValidation(el);},true);
+
  const observer=new MutationObserver(()=>refresh());
  function refresh(){
   observer.disconnect();
-  try{const root=document.body;const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);while(walker.nextNode())textNode(walker.currentNode);for(const el of root.querySelectorAll('[placeholder],[aria-label],[title],[alt]'))attributes(el);document.title=translate('MobiNova | فروشگاه موبایل');}
+  try{const root=document.body;const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);while(walker.nextNode())textNode(walker.currentNode);for(const el of root.querySelectorAll('[placeholder],[aria-label],[title],[alt]'))attributes(el);document.title=translate('MobiNova | فروشگاه موبایل');updateValidation();}
   catch(e){console.warn('MobiNova language display:',e);}
   finally{observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['placeholder','aria-label','title','alt']});}
  }
- function apply(){document.documentElement.lang=language;document.documentElement.dir=['fa','ar','ckb'].includes(language)?'rtl':'ltr';select.value=language;refresh();}
+ function apply(){document.documentElement.lang=language;document.documentElement.dir=['fa','ar','ckb'].includes(language)?'rtl':'ltr';select.value=language;updateValidation();refresh();}
  select.addEventListener('change',()=>{const v=select.value;if(v!=='fa'&&!languages.includes(v))return;language=v;try{localStorage.setItem(storageKey,v);}catch(e){}apply();});
  apply();
 })();
